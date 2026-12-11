@@ -9,6 +9,7 @@ import { toggleBarsOnTap, topInset } from '../immersive';
 import { prepareCharts } from './charts';
 import { paginate } from './paginate';
 import { DocxSearch } from './search';
+import { CommentsPanel, CommentStore, stripCommentMarkers } from './comments';
 
 /** Space around the pages, in CSS px. */
 export const GUTTER = 8;
@@ -30,13 +31,17 @@ export async function openDocx(
 
   let editing = false;
   let pageBar: PageBar | undefined;
+  let comments: CommentsPanel | undefined;
   const edit = async () => {
     if (editing) return;
     editing = true;
     const { startDocxEditing } = await import('./editor');
     try {
       if (!(await startDocxEditing(root, data, fileName))) editing = false;
-      else pageBar?.detach(); // the editor has its own toolbar
+      else {
+        pageBar?.detach(); // the editor has its own toolbar
+        comments?.destroy(); // and its own comment list
+      }
     } catch (e) {
       console.error('could not start editing', e);
       editing = false;
@@ -58,7 +63,12 @@ export async function openDocx(
     view.style.height = `${pagesHeight * scale}px`;
   };
   fit();
-  pageBar = addPageBar(root, view, [...wrapper.children] as HTMLElement[], pageWidth, edit);
+  const store = await CommentStore.fromFile(data).catch((e) => {
+    console.error('could not read the comments', e);
+    return null;
+  });
+  if (store?.count) comments = new CommentsPanel(view, store);
+  pageBar = addPageBar(root, view, [...wrapper.children] as HTMLElement[], pageWidth, edit, comments && { count: store!.count, toggle: () => comments!.toggle() });
   toggleBarsOnTap(view, () => !editing && view.isConnected);
   if (startEditing) await edit();
   let width = document.documentElement.clientWidth;
@@ -105,12 +115,14 @@ async function renderPages(root: HTMLElement, data: ArrayBuffer): Promise<{ view
   const view = document.createElement('div');
   view.className = 'docx-view';
   try {
-    const options = { className: 'docx', inWrapper: true, breakPages: true, useBase64URL: true };
+    // Comments are rendered only for the nodes marking their ranges (see comments.ts).
+    const options = { className: 'docx', inWrapper: true, breakPages: true, useBase64URL: true, renderComments: true };
     const parsed = await parseAsync(data, options);
     markKeepWithNext(parsed, await headerRows(data));
     const drawCharts = await prepareCharts(parsed, data);
     view.append(...(await renderDocument(parsed, options)));
     drawCharts(view);
+    stripCommentMarkers(view);
     fixCrops(view);
   } catch (e) {
     console.error('docx open failed', e);
@@ -165,7 +177,10 @@ export async function fontsLoaded(view: HTMLElement): Promise<void> {
 }
 
 /** The PDF viewer's bottom bar, over the Word pages. */
-function addPageBar(root: HTMLElement, view: HTMLElement, pages: HTMLElement[], pageWidth: number, edit: () => void): PageBar {
+function addPageBar(
+  root: HTMLElement, view: HTMLElement, pages: HTMLElement[], pageWidth: number, edit: () => void,
+  comments?: { count: number; toggle(): void },
+): PageBar {
   const goToPage = (index: number) => {
     const top = pages[index].getBoundingClientRect().top;
     window.scrollBy(0, top - (window.visualViewport?.offsetTop ?? 0) - topInset() - GUTTER);
@@ -194,6 +209,7 @@ function addPageBar(root: HTMLElement, view: HTMLElement, pages: HTMLElement[], 
     step: (direction) => search.step(direction),
     clearSearch: () => search.clear(),
     edit,
+    comments,
   });
   root.append(bar.el);
 

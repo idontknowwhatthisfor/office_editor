@@ -14,6 +14,7 @@ XML. Loaded as its own chunk by [`../main.ts`](../main.ts).
 | `search.ts` | `DocxSearch`: finds text and highlights it with the CSS Custom Highlight API, leaving the markup alone. |
 | `charts.ts` | `prepareCharts()`: matches docx-preview's empty chart boxes to the document's XML and draws the charts with [`../chart/`](../chart/README.md). |
 | `editor.ts` | `startDocxEditing()`: edit mode. Text, bold/italic/underline, colours, font size, alignment, headings, lists, undo/redo, save. |
+| `comments.ts` | `CommentStore` (reads comments, replies and "resolved" from `comments.xml` / `commentsExtended.xml`; edits, deletes with replies, adds on whole paragraphs; writes the changes on save) and `CommentsPanel` (the list beside the page, highlights with the CSS Custom Highlight API, tap commented text to open it). Used by the viewer (read-only) and the editor. |
 | `pictures.ts` | `PictureTool`: insert, select, move, resize, crop and delete pictures. |
 | `docx.css` | Overrides for docx-preview's markup, plus the editor's styles. |
 | `fonts.css` | **Generated** by [`../../scripts/make-docx-fonts.mjs`](../../scripts/make-docx-fonts.mjs); do not edit. Aliases Times New Roman / Arial / Calibri to Tinos / Arimo / Carlito. |
@@ -75,7 +76,11 @@ Page layout:
 Editor:
 - The edit view is the page at paper size, scaled to the screen, but not split into pages.
 - Locked (shown greyed, kept unchanged): paragraphs with links, fields (TOC, page numbers),
-  comments, tracked changes, text boxes. Paragraphs can't be joined across table cells. A warning
+  comment marks, tracked changes, text boxes. The comments themselves can be changed in the
+  Comments panel: a new comment covers whole paragraphs (the caret's, or the selection's first to
+  last), not a part of one; replies can't be written and "resolved" can't be changed; comment
+  changes aren't part of undo. In the app the viewer's Comments button is missing (the shell draws
+  that bar; `PageBar.kt` doesn't know it yet); the editor's is there. Paragraphs can't be joined across table cells. A warning
   lists such content before editing.
 - Not done: insert table, links, find & replace, word count. Lists are one level only; the
   heading look in the edit view is a preview.

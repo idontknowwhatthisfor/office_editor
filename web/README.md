@@ -25,6 +25,10 @@ inside the Android shell's WebView; it also runs in a desktop browser for develo
 - Dev: `vite`, `typescript`, `@types/node`.
 - Gradle's `buildWeb` task (in [`../app/build.gradle.kts`](../app/build.gradle.kts)) runs
   `npm run build` here before every Android build.
+- `npm run build:web` builds the same app into `../../bem_site/public/office` (the BEM site's
+  persuratan viewer), where a page embeds it in an iframe: see `src/web-host.ts` for the URL
+  parameters and the postMessage save protocol. Rebuild and commit it there after changing
+  the PDF or Word code.
 
 ## Usage notes
 

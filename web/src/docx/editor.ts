@@ -8,6 +8,9 @@ import { openStylePanel, readStyle, saveStyle } from '../pdf/style';
 import { overlay } from '../overlay';
 import { mirrorToolbar } from '../toolbar-mirror';
 import { PictureTool } from './pictures';
+import { CommentsPanel, CommentStore, stripCommentMarkers } from './comments';
+import { ICON_COMMENT } from '../pagebar';
+import { embedded } from '../web-host';
 import { fontsLoaded, GUTTER, scaleLineHeights } from './viewer';
 
 // Word editing, done in place on the file's own XML.
@@ -47,11 +50,15 @@ export async function startDocxEditing(root: HTMLElement, data: ArrayBuffer, fil
   const docPath = await mainPart(zip);
   const xml = await zip.file(docPath)!.async('string');
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
-  const problems = unsupported(doc, zip);
-  if (problems.length && !(await confirmDialog(t('docxFidelityTitle'), t('docxFidelityBody', { list: problems.join(', ') }), t('editAnyway')))) {
-    return false;
+  const problems = unsupported(doc);
+  const comments = await CommentStore.read(zip, docPath, doc);
+  if (problems.length) {
+    // On the web a save is a new version, so "Save as copy" (the app's advice) doesn't apply.
+    let body = t(embedded ? 'docxFidelityBodyWeb' : 'docxFidelityBody', { list: problems.join(', ') });
+    if (comments.count) body += ` ${t('fidelityComments')}`;
+    if (!(await confirmDialog(t('docxFidelityTitle'), body, t('editAnyway')))) return false;
   }
-  const editor = new DocxEditor(root, zip, docPath, doc, fileName);
+  const editor = new DocxEditor(root, zip, docPath, doc, fileName, comments);
   await editor.show(data);
   return true;
 }
@@ -63,7 +70,7 @@ async function mainPart(zip: JSZip): Promise<string> {
 }
 
 /** Content the editor can't change, as names for the warning. */
-function unsupported(doc: Document, zip: JSZip): string[] {
+function unsupported(doc: Document): string[] {
   const has = (name: string, ns = W) => doc.getElementsByTagNameNS(ns, name).length > 0;
   const out: string[] = [];
   if (has('ins') || has('del') || has('moveFrom') || has('moveTo')) out.push(t('trackedChanges'));
@@ -71,7 +78,8 @@ function unsupported(doc: Document, zip: JSZip): string[] {
   if (doc.getElementsByTagNameNS('*', 'relIds').length) out.push('SmartArt');
   if (has('object') || has('pict')) out.push(t('embeddedObjects'));
   if (doc.getElementsByTagNameNS('*', 'oMath').length) out.push(t('equations'));
-  if (zip.file('word/comments.xml')) out.push(t('comments'));
+  // The comments themselves can be changed (comments.ts); the paragraphs they mark can't.
+  if (has('commentRangeStart') || has('commentReference')) out.push(t('comments'));
   return out;
 }
 
@@ -108,6 +116,8 @@ class DocxEditor {
   private pendingLists: ('bullet' | 'number')[] = [];
   /** Inserting, moving, resizing and cropping pictures (made once the document is shown). */
   private pictures!: PictureTool;
+  /** The comment list (made once the document is shown). */
+  private commentsPanel!: CommentsPanel;
   /** The settings panel that is open, and the button it belongs to. */
   private panel: { button: HTMLElement; close: () => void } | null = null;
   /** Underline and text colours from the settings panels. */
@@ -115,6 +125,7 @@ class DocxEditor {
 
   constructor(
     private root: HTMLElement, private zip: JSZip, private docPath: string, private doc: Document, private fileName: string,
+    private comments: CommentStore,
   ) {
     this.paras = [...doc.getElementsByTagNameNS(W, 'p')];
     this.editable = this.paras.map((p) => isPlain(p));
@@ -132,13 +143,14 @@ class DocxEditor {
     copy.file(this.docPath, new XMLSerializer().serializeToString(marked), KEEP);
     const bytes = await copy.generateAsync({ type: 'arraybuffer' });
     const options = {
-      className: 'docx', inWrapper: true, breakPages: false, ignoreLastRenderedPageBreak: true,
+      className: 'docx', inWrapper: true, breakPages: false, ignoreLastRenderedPageBreak: true, renderComments: true,
       renderHeaders: false, renderFooters: false, renderFootnotes: false, renderEndnotes: false, useBase64URL: true,
     };
     const parsed = await parseAsync(bytes, options);
     const drawCharts = await prepareCharts(parsed, bytes);
     this.view.append(...(await renderDocument(parsed, options)));
     drawCharts(this.view);
+    stripCommentMarkers(this.view);
     const lineHeights = scaleLineHeights(this.view);
     for (const link of this.view.querySelectorAll('a[href]')) link.removeAttribute('href');
 
@@ -180,6 +192,10 @@ class DocxEditor {
     this.fitToScreen();
     this.pictures = new PictureTool({ view: this.view, frame: this.frame, doc: this.doc, changed: () => this.changed(true) });
     this.pictures.prepare();
+    this.commentsPanel = new CommentsPanel(this.view, this.comments, {
+      anchor: () => this.commentAnchor(),
+      changed: () => setDirty(true),
+    });
     this.listen();
     this.history = [this.view.innerHTML];
     registerEditor({ fileName: this.fileName, produce: () => this.produce(), saved: (r) => this.saved(r) });
@@ -264,6 +280,7 @@ class DocxEditor {
     add('H', t('headingStyle'), () => void this.headingMenu(), 'docx-tool-h');
     add(ICON_LIST, t('listStyle'), () => this.cycleList(), '', () => void this.listMenu());
     add(ICON_PICTURE, t('insertPicture'), () => this.pictures.pick());
+    add(`<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="${ICON_COMMENT}"/></svg>`, t('commentsButton'), () => this.commentsPanel.toggle());
     add(ICON_UNDO, t('undo'), () => this.undo());
     add(ICON_REDO, t('redo'), () => this.redo());
   }
@@ -544,7 +561,22 @@ class DocxEditor {
   private restore(html: string): void {
     this.pictures.clear();
     this.view.innerHTML = html;
-    setDirty(this.history.length > 1);
+    // Comment changes aren't part of undo: they keep the file changed.
+    setDirty(this.history.length > 1 || this.comments.changed);
+    this.commentsPanel.refresh();
+  }
+
+  /** The paragraphs holding the caret or selection, for a new comment. */
+  private commentAnchor(): { from: number; to: number; quote: string } | null {
+    const sel = getSelection();
+    if (!sel?.rangeCount) return null;
+    const r = sel.getRangeAt(0);
+    const para = (n: Node) => (n instanceof Element ? n : n.parentElement)?.closest<HTMLElement>('p[data-p]') ?? null;
+    const a = para(r.startContainer);
+    const b = para(r.endContainer) ?? a;
+    if (!a || !b || !this.view.contains(a)) return null;
+    const text = (r.collapsed ? a.textContent ?? '' : r.toString()).replace(/\s+/g, ' ').trim();
+    return { from: Number(a.dataset.p), to: Number(b.dataset.p), quote: text.length > 160 ? `${text.slice(0, 157)}…` : text };
   }
 
   // ---------------------------------------------------------------- saving
@@ -603,6 +635,7 @@ class DocxEditor {
 
     const out = await JSZip.loadAsync(await this.zip.generateAsync({ type: 'arraybuffer' }));
     await this.pictures.write(doc, out, this.docPath, paras, written);
+    await this.comments.write(doc, out, paras);
     out.file(this.docPath, new XMLSerializer().serializeToString(doc), KEEP);
     if (this.styles) out.file('word/styles.xml', new XMLSerializer().serializeToString(this.styles), KEEP);
     if (this.pendingLists.length) await this.writeNumbering(out);

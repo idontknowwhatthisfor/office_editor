@@ -8,6 +8,8 @@
     "dev": "vite",
     "prebuild": "node scripts/copy-pdf-assets.mjs && node scripts/collect-licences.mjs",
     "build": "tsc --noEmit && vite build",
+    "prebuild:web": "node scripts/copy-pdf-assets.mjs && node scripts/collect-licences.mjs",
+    "build:web": "tsc --noEmit && vite build --outDir ../../bem_site/public/office --emptyOutDir",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

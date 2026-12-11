@@ -4,13 +4,14 @@ import { t } from './i18n';
 import { showMessage } from './message';
 import './immersive';
 import './toolbar-mirror';
+import { embeddedDocument } from './web-host';
 
 const app = document.getElementById('app')!;
 
 async function open(info: DocInfo, load: () => Promise<ArrayBuffer>): Promise<void> {
   showMessage(app, t('opening'));
   // Each format's viewer is its own chunk, so opening a PDF never loads spreadsheet code.
-  if (info.format === 'pdf' && info.url) {
+  if (info.format === 'pdf' && info.url && window.OfficeBridge) {
     // PDFs can be huge; the viewer reads the file from its URL in pieces, as pages are needed.
     console.log(`opening pdf document from ${info.url}, ${info.size} bytes`);
     const { openPdf } = await import('./pdf/viewer');
@@ -57,7 +58,8 @@ async function fetchBytes(url: string): Promise<ArrayBuffer> {
   return response.arrayBuffer();
 }
 
-const doc = nativeDocument();
+// The Android shell, or a web page that embeds the app (web-host.ts; the file is then read whole).
+const doc = nativeDocument() ?? embeddedDocument();
 // Dev server only: `?file=/@fs/abs/path/to/test-files/sample.docx` opens a file without the picker
 // (add `&edit` to open it in edit mode, as a new document does; `&print` shows the print layout).
 const devFile = import.meta.env.DEV ? new URLSearchParams(location.search).get('file') : null;

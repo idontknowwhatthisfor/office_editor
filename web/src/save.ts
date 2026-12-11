@@ -2,6 +2,13 @@
 // saves, it calls window.officeSave(mode). The editor then builds the new file, re-reads it to
 // make sure it is valid, and streams it to the shell in base64 chunks (the JS bridge passes
 // strings only). The shell writes it to a temporary file before touching the original.
+//
+// Embedded in a web page (web-host.ts) there is no shell: the page shows its own Save button
+// and hands the file to the parent page, which stores it as a new version.
+
+import { t } from './i18n';
+import { toast } from './ui';
+import { embedded, embeddedDirty, embeddedSave } from './web-host';
 
 declare global {
   interface Window {
@@ -35,7 +42,8 @@ export function registerEditor(editor: Editor): void {
     if (result.ok) setDirty(false);
     current?.saved?.(result);
   };
-  if (!window.OfficeBridge) devSaveButton();
+  if (embedded) webSaveButton();
+  else if (!window.OfficeBridge) devSaveButton();
 }
 
 export function setDirty(value: boolean): void {
@@ -43,6 +51,8 @@ export function setDirty(value: boolean): void {
   dirty = value;
   window.OfficeBridge?.setDirty?.(value);
   devButton?.toggleAttribute('hidden', !value);
+  webButton?.toggleAttribute('hidden', !value);
+  embeddedDirty(value);
 }
 
 export function isDirty(): boolean {
@@ -75,6 +85,44 @@ function base64(bytes: Uint8Array): string {
   let binary = '';
   for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(binary);
+}
+
+// ---- embedded in a web page (web-host.ts): Save hands the file to the parent page ----
+
+let webButton: HTMLButtonElement | null = null;
+
+function webSaveButton(): void {
+  if (webButton) return;
+  webButton = document.createElement('button');
+  webButton.className = 'web-save';
+  webButton.textContent = t('webSave');
+  webButton.hidden = !dirty;
+  webButton.onclick = () => void webSave();
+  document.body.append(webButton);
+}
+
+async function webSave(): Promise<void> {
+  const button = webButton!;
+  button.disabled = true;
+  button.textContent = t('webSaving');
+  try {
+    let bytes: Uint8Array;
+    try {
+      bytes = await current!.produce();
+    } catch (e) {
+      console.error('could not build the edited file', e);
+      toast(t('saveFailed'));
+      return;
+    }
+    const result = await embeddedSave(bytes, current!.fileName);
+    if (result.cancelled) return;
+    if (result.ok) setDirty(false);
+    current?.saved?.(result);
+    toast(result.ok ? t('webSaved') : result.error || t('saveFailed'));
+  } finally {
+    button.disabled = false;
+    button.textContent = t('webSave');
+  }
 }
 
 // ---- desktop browser (development): no shell, so saving downloads the file ----

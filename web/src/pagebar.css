@@ -23,7 +23,8 @@
   padding: 0 max(4px, calc(50% - 300px));
 }
 
-.pagebar-row[hidden] {
+.pagebar-row[hidden],
+.pagebar-icon[hidden] {
   display: none;
 }
 

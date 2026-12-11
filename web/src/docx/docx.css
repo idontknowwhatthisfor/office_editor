@@ -455,3 +455,166 @@
   position: absolute;
   outline: 2px solid var(--accent);
 }
+
+/* Comments (comments.ts): the commented text, and the list beside the page. */
+::highlight(oe-comments) {
+  background-color: rgb(255 213 79 / 45%);
+}
+
+::highlight(oe-comment-active) {
+  background-color: rgb(255 160 0 / 60%);
+}
+
+.oe-comments {
+  position: fixed;
+  top: calc(var(--oe-top) + 8px);
+  right: 8px;
+  bottom: 72px;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  width: min(360px, calc(100% - 16px));
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 4px 24px rgb(0 0 0 / 22%);
+  overflow: hidden;
+}
+
+.oe-embedded .oe-comments {
+  top: calc(var(--oe-top) + 60px);
+}
+
+.oe-comments[hidden] {
+  display: none;
+}
+
+.oe-comments-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 6px 6px 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.oe-comments-head h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.oe-comments-head .docx-text-button {
+  min-height: 36px;
+}
+
+.oe-comments-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px;
+}
+
+.oe-comments-empty,
+.oe-comments-note {
+  margin: 8px;
+  color: var(--text-muted);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.oe-comments-note {
+  margin: 8px 12px 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgb(255 191 0 / 20%);
+  color: var(--text);
+}
+
+.oe-comment {
+  padding: 10px 12px;
+  border-radius: 12px;
+  cursor: pointer;
+}
+
+.oe-comment + .oe-comment {
+  margin-top: 4px;
+}
+
+.oe-comment.reply {
+  margin-left: 20px;
+  border-left: 3px solid var(--border);
+  border-radius: 0 12px 12px 0;
+}
+
+.oe-comment.active {
+  background: rgb(255 191 0 / 20%);
+}
+
+.oe-comment-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.oe-comment-meta strong {
+  color: var(--text);
+  font-size: 14px;
+}
+
+.oe-comment-badge {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgb(26 127 75 / 18%);
+  color: #2e9d62;
+  font-weight: 600;
+}
+
+.oe-comment blockquote {
+  margin: 6px 0 0;
+  padding-left: 8px;
+  border-left: 3px solid rgb(255 191 0);
+  color: var(--text-muted);
+  font-size: 13px;
+  font-style: italic;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.oe-comment p {
+  margin: 6px 0 0;
+  font-size: 15px;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.oe-comment-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 2px;
+  margin-top: 2px;
+}
+
+.oe-comment-actions .docx-text-button {
+  min-height: 36px;
+  font-size: 14px;
+}
+
+.oe-comment-input {
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 15px;
+  resize: vertical;
+}
