@@ -7,6 +7,7 @@ import { showMessage } from '../message';
 import { PageBar, THUMB_WIDTH } from '../pagebar';
 import { toggleBarsOnTap, topInset } from '../immersive';
 import { prepareCharts } from './charts';
+import { prepareFloats, type Floats } from './floating';
 import { paginate } from './paginate';
 import { DocxSearch } from './search';
 import { CommentsPanel, CommentStore, stripCommentMarkers } from './comments';
@@ -114,16 +115,21 @@ export async function printDocx(root: HTMLElement, data: ArrayBuffer): Promise<{
 async function renderPages(root: HTMLElement, data: ArrayBuffer): Promise<{ view: HTMLElement; wrapper: HTMLElement } | null> {
   const view = document.createElement('div');
   view.className = 'docx-view';
+  let floats: Floats;
   try {
     // Comments are rendered only for the nodes marking their ranges (see comments.ts).
     const options = { className: 'docx', inWrapper: true, breakPages: true, useBase64URL: true, renderComments: true };
     const parsed = await parseAsync(data, options);
     markKeepWithNext(parsed, await headerRows(data));
     const drawCharts = await prepareCharts(parsed, data);
+    floats = await prepareFloats(parsed, data);
     view.append(...(await renderDocument(parsed, options)));
     drawCharts(view);
     stripCommentMarkers(view);
     fixCrops(view);
+    // Pictures out of the text ("In Front of Text"/"Behind Text") take no room in it: keep them
+    // out of the layout while it is split into pages, then place each on its page.
+    floats.lift(view);
   } catch (e) {
     console.error('docx open failed', e);
     showMessage(root, t('docxInvalid'));
@@ -146,6 +152,7 @@ async function renderPages(root: HTMLElement, data: ArrayBuffer): Promise<{ view
   lineHeights.measure();
   paginate(wrapper);
   numberPages(wrapper);
+  floats.place(view);
   return { view, wrapper };
 }
 

@@ -1,5 +1,6 @@
 import { parseAsync, renderDocument } from 'docx-preview';
 import { prepareCharts } from './charts';
+import { asSpan, prepareFloats, type Floats } from './floating';
 import JSZip from 'jszip';
 import { t } from '../i18n';
 import { registerEditor, setDirty, type SaveResult } from '../save';
@@ -111,6 +112,10 @@ class DocxEditor {
   private history: string[] = [];
   private future: string[] = [];
   private snapshotTimer = 0;
+  /** Floating pictures ("In Front of Text"/"Behind Text"), placed again after the text changes. */
+  private floats!: Floats;
+  private floatTimer = 0;
+  private composing = false;
   private styles: Document | null = null;
   /** Lists started in this session; each gets its own numbering definition on save. */
   private pendingLists: ('bullet' | 'number')[] = [];
@@ -148,6 +153,7 @@ class DocxEditor {
     };
     const parsed = await parseAsync(bytes, options);
     const drawCharts = await prepareCharts(parsed, bytes);
+    this.floats = await prepareFloats(parsed, bytes);
     this.view.append(...(await renderDocument(parsed, options)));
     drawCharts(this.view);
     stripCommentMarkers(this.view);
@@ -186,8 +192,13 @@ class DocxEditor {
     // The toolbar (like the toast, dialogs and panels) stays at normal size on a pinch-zoomed page.
     overlay().append(this.bar);
     mirrorToolbar(this.bar);
+    // Undo restores the view from HTML, where a <div> would end its <p>: docx-preview's drawing
+    // holders become spans (innermost first, so each keeps its computed display).
+    for (const div of [...this.view.querySelectorAll<HTMLElement>('p div')].reverse()) asSpan(div);
     await fontsLoaded(this.view);
     lineHeights.measure();
+    // Before the paragraphs' markup is kept: placing a picture can mark its paragraph.
+    this.floats.place(this.view, true);
     for (const p of this.view.querySelectorAll<HTMLElement>('p[data-p]')) this.original.set(p.dataset.p!, p.outerHTML);
     this.fitToScreen();
     this.pictures = new PictureTool({ view: this.view, frame: this.frame, doc: this.doc, changed: () => this.changed(true) });
@@ -197,8 +208,7 @@ class DocxEditor {
       changed: () => setDirty(true),
     });
     this.listen();
-    this.history = [this.view.innerHTML];
-    registerEditor({ fileName: this.fileName, produce: () => this.produce(), saved: (r) => this.saved(r) });
+    this.history = [this.view.innerHTML];    registerEditor({ fileName: this.fileName, produce: () => this.produce(), saved: (r) => this.saved(r) });
     toast(t(this.view.querySelector('.oe-locked') ? 'docxEditHint' : 'docxEditHintPlain'));
   }
 
@@ -471,6 +481,8 @@ class DocxEditor {
       }
     });
     this.view.addEventListener('input', () => this.changed(false));
+    this.view.addEventListener('compositionstart', () => (this.composing = true));
+    this.view.addEventListener('compositionend', () => (this.composing = false));
     // A tap on the paper below the text (all of the page, in a new document) goes to the end of
     // the last paragraph that can be edited, as in Word.
     this.view.addEventListener('click', (e) => {
@@ -535,6 +547,34 @@ class DocxEditor {
     // Typing is grouped into one undo step per pause.
     if (now) this.snapshot();
     else this.snapshotTimer = window.setTimeout(() => this.snapshot(), 600);
+    this.schedulePlaceFloats();
+  }
+
+  /** After a pause, and never while the keyboard is composing a word (see the PowerPoint editor). */
+  private schedulePlaceFloats(): void {
+    if (!this.floats.any) return;
+    clearTimeout(this.floatTimer);
+    this.floatTimer = window.setTimeout(() => {
+      if (this.composing) this.schedulePlaceFloats();
+      else this.placeFloats();
+    }, 300);
+  }
+
+  /**
+   * Places the floating pictures again, the text having moved. Their positions are in the undo
+   * snapshots: if the last snapshot is the state just before, it takes the new positions, so an
+   * undo doesn't only move the pictures back.
+   */
+  private placeFloats(): void {
+    if (!this.floats.any) return;
+    const before = this.view.innerHTML;
+    // Measured on the unscaled view; put back before anything is painted.
+    const transform = this.view.style.transform;
+    this.view.style.transform = '';
+    this.floats.place(this.view, true);
+    this.view.style.transform = transform;
+    const after = this.view.innerHTML;
+    if (after !== before && this.history[this.history.length - 1] === before) this.history[this.history.length - 1] = after;
   }
 
   private snapshot(): void {
@@ -561,6 +601,12 @@ class DocxEditor {
   private restore(html: string): void {
     this.pictures.clear();
     this.view.innerHTML = html;
+    clearTimeout(this.floatTimer);
+    this.placeFloats();
+    // The snapshot restored (always the last) takes the view's HTML as the parser made it: it
+    // adds tbody to tables and turns CR LF into LF. Otherwise the next undo would see a change,
+    // record it, and only undo that.
+    this.history[this.history.length - 1] = this.view.innerHTML;
     // Comment changes aren't part of undo: they keep the file changed.
     setDirty(this.history.length > 1 || this.comments.changed);
     this.commentsPanel.refresh();

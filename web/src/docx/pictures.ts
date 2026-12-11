@@ -804,7 +804,7 @@ function render(box: HTMLElement): void {
   img.style.transform = box.dataset.rot ? `rotate(${box.dataset.rot}deg)` : '';
   // docx-preview's inline holder has the picture's size too.
   const holder = box.parentElement;
-  if (holder && holder.tagName === 'DIV' && holder.style.display === 'inline-block') {
+  if (holder && isHolder(holder) && holder.style.display === 'inline-block') {
     holder.style.width = `${w}pt`;
     holder.style.height = `${h}pt`;
   }
@@ -813,7 +813,12 @@ function render(box: HTMLElement): void {
 /** The element a picture sits in within its paragraph (docx-preview's holder, or the box). */
 function holderOf(box: HTMLElement): HTMLElement {
   const holder = box.parentElement;
-  return holder && holder.tagName === 'DIV' && holder.childElementCount === 1 ? holder : box;
+  return holder && isHolder(holder) && holder.childElementCount === 1 ? holder : box;
+}
+
+/** docx-preview's holder of a drawing: a div, which the editor turns into a span (`asSpan`). */
+function isHolder(el: HTMLElement): boolean {
+  return el.tagName === 'DIV' || el.dataset.holder !== undefined;
 }
 
 function pictureParagraph(content: HTMLElement): HTMLElement {
@@ -825,7 +830,10 @@ function pictureParagraph(content: HTMLElement): HTMLElement {
 }
 
 function wrapHolder(box: HTMLElement): HTMLElement {
-  const holder = el('div', '');
+  // A span, as the editor's other holders: undo restores the view from HTML, where a div would
+  // end its paragraph.
+  const holder = el('span', '');
+  holder.dataset.holder = '';
   holder.style.display = 'inline-block';
   holder.style.position = 'relative';
   holder.style.textIndent = '0';

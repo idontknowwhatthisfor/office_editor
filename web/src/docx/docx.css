@@ -622,3 +622,21 @@
   font-size: 15px;
   resize: vertical;
 }
+
+/* Each page is its own stacking context, so a floating picture "Behind Text" (z-index -1,
+   floating.ts) paints over the white paper and under the text. */
+.docx-view section.docx {
+  isolation: isolate;
+}
+
+/* In the editor a floating picture's paragraph is locked. Its greying (opacity) would make the
+   paragraph a stacking context and trap the picture in it: a picture behind the text would paint
+   over the following paragraphs, and one in front would be greyed too. Grey its other runs
+   instead. */
+.docx-edit .oe-locked:has(.oe-float) {
+  opacity: 1;
+}
+
+.docx-edit .oe-locked:has(.oe-float) > :not(:has(.oe-float)) {
+  opacity: 0.75;
+}

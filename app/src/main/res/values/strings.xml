@@ -49,4 +49,5 @@
     <string name="close">Close</string>
     <string name="no_results">No results</string>
     <string name="edit">Edit</string>
+    <string name="comments_count">Comments (%1$d)</string>
 </resources>

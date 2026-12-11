@@ -39,6 +39,8 @@ export interface NativeBarState {
   searching: boolean;
   /** False while the page shows a row of its own (an edit toolbar), or no bar at all. */
   shown: boolean;
+  /** How many comments the document has (Word); with any, the bar shows a Comments button. */
+  comments: number;
 }
 
 /**
@@ -66,7 +68,10 @@ export class PageBar {
   private nativeState: NativeBarState;
 
   constructor(private host: PageBarHost, extraRows: HTMLElement[] = []) {
-    this.nativeState = { page: 0, count: host.pageCount, query: '', current: -1, total: 0, searching: false, shown: true };
+    this.nativeState = {
+      page: 0, count: host.pageCount, query: '', current: -1, total: 0, searching: false, shown: true,
+      comments: host.comments?.count ?? 0,
+    };
     const pagesButton = iconButton(ICON_PAGES, t('pages'));
     const searchButton = iconButton(ICON_SEARCH, t('search'));
     const editButton = iconButton(ICON_EDIT, t('edit'));
@@ -132,6 +137,7 @@ export class PageBar {
         else if (action === 'step') host.step(arg === -1 ? -1 : 1);
         else if (action === 'clear') host.clearSearch();
         else if (action === 'edit') host.edit();
+        else if (action === 'comments') host.comments?.toggle();
       };
       this.report();
     }

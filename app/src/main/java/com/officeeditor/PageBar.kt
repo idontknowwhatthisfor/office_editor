@@ -20,6 +20,8 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -55,6 +57,7 @@ import org.json.JSONObject
 /**
  * What the PDF and Word viewers' bottom bar shows; sent by the page (`setPageBar`, pagebar.ts).
  * [page] is 0-based. [shown] is false while the page shows a toolbar of its own (edit mode).
+ * [comments] is how many comments the document has (Word); with any, the bar has a Comments button.
  */
 data class PageBarState(
     val page: Int,
@@ -64,6 +67,7 @@ data class PageBarState(
     val total: Int,
     val searching: Boolean,
     val shown: Boolean,
+    val comments: Int,
 ) {
     companion object {
         fun parse(json: String): PageBarState? = try {
@@ -76,6 +80,7 @@ data class PageBarState(
                 total = o.optInt("total"),
                 searching = o.optBoolean("searching"),
                 shown = o.optBoolean("shown", true),
+                comments = o.optInt("comments", 0),
             )
         } catch (e: Exception) {
             null
@@ -84,7 +89,8 @@ data class PageBarState(
 }
 
 /**
- * The bottom bar of the PDF and Word viewers: thumbnails, page indicator, search, edit. Drawn
+ * The bottom bar of the PDF and Word viewers: thumbnails, page indicator, search, comments (a Word
+ * document that has any; the list itself is the page's), edit. Drawn
  * here rather than by the page so it stays put while the page is pinch-zoomed and panned (a page
  * element can only follow the zoomed view a frame late). Every button is passed on to the page
  * through [send] (`window.officePageBar(action, arg)`); the thumbnail strip is the page's own and
@@ -146,6 +152,13 @@ fun PageBar(state: PageBarState, send: (action: String, arg: Any?) -> Unit, modi
                         }
                         IconButton(onClick = { searching = true }) {
                             Icon(Icons.Filled.Search, stringResource(R.string.search))
+                        }
+                        if (state.comments > 0) {
+                            IconButton(onClick = { send("comments", null) }) {
+                                BadgedBox(badge = { Badge { Text("${state.comments}") } }) {
+                                    Icon(CommentIcon, stringResource(R.string.comments_count, state.comments))
+                                }
+                            }
                         }
                         IconButton(onClick = { send("edit", null) }) {
                             Icon(Icons.Filled.Edit, stringResource(R.string.edit))
@@ -224,6 +237,14 @@ private fun SearchField(text: String, onChange: (String) -> Unit, onSearch: () -
 private val PagesIcon: ImageVector = ImageVector.Builder("pages", 24.dp, 24.dp, 24f, 24f).addPath(
     PathParser().parsePathString(
         "M4 8h4V4H4v4zm6 12h4v-4h-4v4zm-6 0h4v-4H4v4zm0-6h4v-4H4v4zm6 0h4v-4h-4v4zm6-10v4h4V4h-4zm-6 4h4V4h-4v4zm6 6h4v-4h-4v4zm0 6h4v-4h-4v4z",
+    ).toNodes(),
+    fill = SolidColor(Color.Black),
+).build()
+
+/** Material Symbols "comment" (Apache-2.0), as the page's bar has it (ICON_COMMENT, pagebar.ts). */
+private val CommentIcon: ImageVector = ImageVector.Builder("comment", 24.dp, 24.dp, 24f, 24f).addPath(
+    PathParser().parsePathString(
+        "M21.99 4c0-1.1-.89-2-1.99-2H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h14l4 4-.01-18zM18 14H6v-2h12v2zm0-3H6V9h12v2zm0-3H6V6h12v2z",
     ).toNodes(),
     fill = SolidColor(Color.Black),
 ).build()

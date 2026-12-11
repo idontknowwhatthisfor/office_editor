@@ -48,4 +48,5 @@
     <string name="close">Tutup</string>
     <string name="no_results">Tidak ada hasil</string>
     <string name="edit">Edit</string>
+    <string name="comments_count">Komentar (%1$d)</string>
 </resources>
