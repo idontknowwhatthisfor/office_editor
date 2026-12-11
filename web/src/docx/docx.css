@@ -546,6 +546,10 @@
   border-radius: 0 12px 12px 0;
 }
 
+.oe-comment.done > :not(.oe-comment-actions, .oe-comment-meta) {
+  opacity: 0.6;
+}
+
 .oe-comment.active {
   background: rgb(255 191 0 / 20%);
 }

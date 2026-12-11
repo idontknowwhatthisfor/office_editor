@@ -11,8 +11,8 @@
 // Highlight API instead, so nothing moves. The list is a side panel; tapping a highlighted word
 // opens it at that comment.
 //
-// Changing (editor only): a comment's text can be changed, a comment deleted (with its replies,
-// as Word does), and a new comment added on the paragraphs holding the caret or selection. The
+// Changing (editor only): a comment's text can be changed, a comment resolved or reopened (with
+// its replies, as Word does), a comment deleted (with its replies, as Word does), and a new comment added on the paragraphs holding the caret or selection. The
 // changes are kept as a list and written when the file is saved: the comment's own XML is
 // rewritten, everything else in comments.xml and its companion parts stays as it was. Like the
 // editor's other changes, the list is applied to the file as it was opened at every save.
@@ -30,6 +30,8 @@ const REL = 'http://schemas.openxmlformats.org/package/2006/relationships';
 const CT = 'http://schemas.openxmlformats.org/package/2006/content-types';
 const COMMENTS_TYPE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments';
 const COMMENTS_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml';
+const EXTENDED_TYPE = 'http://schemas.microsoft.com/office/2011/relationships/commentsExtended';
+const EXTENDED_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.commentsExtended+xml';
 /** Replace files without adding folder entries the original zip didn't have. */
 const KEEP = { createFolders: false };
 const AUTHOR_KEY = 'officeeditor.commentAuthor';
@@ -61,6 +63,8 @@ interface Parts {
 export class CommentStore {
   items: DocxComment[] = [];
   private edited = new Set<string>();
+  /** Comments whose resolved state was changed (written to commentsExtended.xml). */
+  private resolved = new Set<string>();
   private removed = new Set<string>();
   private nextId = 0;
 
@@ -129,7 +133,28 @@ export class CommentStore {
   }
 
   get changed(): boolean {
-    return this.edited.size > 0 || this.removed.size > 0 || this.items.some((c) => c.anchor);
+    return this.edited.size > 0 || this.removed.size > 0 || this.resolved.size > 0 || this.items.some((c) => c.anchor);
+  }
+
+  /** Resolves or reopens a comment and its replies (Word treats a thread as one). */
+  setDone(id: string, done: boolean): void {
+    for (const c of this.thread(id)) {
+      if (c.done === done) continue;
+      c.done = done;
+      // Toggled back to how the file has it: nothing to write.
+      if (this.resolved.has(c.id)) this.resolved.delete(c.id);
+      else this.resolved.add(c.id);
+    }
+  }
+
+  /** A comment and all the replies under it. */
+  private thread(id: string): DocxComment[] {
+    const ids = new Set([id]);
+    for (let grew = true; grew; ) {
+      grew = false;
+      for (const c of this.items) if (c.parent && ids.has(c.parent) && !ids.has(c.id)) (ids.add(c.id), (grew = true));
+    }
+    return this.items.filter((c) => ids.has(c.id));
   }
 
   edit(id: string, text: string): void {
@@ -176,7 +201,7 @@ export class CommentStore {
     let path = this.parts.comments;
     let comments = path ? parse((await out.file(path)?.async('string')) ?? '') : null;
     if (!path || !comments || comments.getElementsByTagName('parsererror').length) {
-      path = await addCommentsPart(out, this.docPath);
+      path = await addPart(out, this.docPath, 'comments.xml', COMMENTS_TYPE, COMMENTS_MIME);
       this.parts.comments = path;
       comments = parse(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:comments xmlns:w="${W}"/>`);
     }
@@ -237,6 +262,42 @@ export class CommentStore {
       const run = doc.createElementNS(W, 'w:r');
       run.append(mark('commentReference'));
       end.append(mark('commentRangeEnd'), run);
+    }
+
+    // Resolved / reopened: commentsExtended.xml, keyed by the paraId of the comment's last
+    // paragraph (given one if it has none). New comments are written open, so only those
+    // resolved in this session need an entry.
+    const toMark = this.items.filter((c) => (c.anchor ? c.done : this.resolved.has(c.id)));
+    if (toMark.length) {
+      const all = new Map([...root.getElementsByTagNameNS(W, 'comment')].map((c) => [c.getAttributeNS(W, 'id') ?? '', c]));
+      const used = new Set<string>();
+      for (const d of [doc, comments]) for (const p of d.getElementsByTagNameNS(W, 'p')) used.add(p.getAttributeNS(W14, 'paraId') ?? '');
+      let extPath = this.parts.extended;
+      let ext = extPath ? parse((await out.file(extPath)?.async('string')) ?? '') : null;
+      if (!extPath || !ext || ext.getElementsByTagName('parsererror').length) {
+        extPath = await addPart(out, this.docPath, 'commentsExtended.xml', EXTENDED_TYPE, EXTENDED_MIME);
+        this.parts.extended = extPath;
+        ext = parse(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w15:commentsEx xmlns:w15="${W15}"/>`);
+      }
+      const entries = new Map([...ext.getElementsByTagNameNS(W15, 'commentEx')].map((e) => [e.getAttributeNS(W15, 'paraId') ?? '', e]));
+      for (const item of toMark) {
+        const paras = [...(all.get(item.id)?.getElementsByTagNameNS(W, 'p') ?? [])];
+        const last = paras[paras.length - 1];
+        if (!last) continue;
+        let paraId = last.getAttributeNS(W14, 'paraId');
+        if (!paraId) {
+          paraId = newParaId(used);
+          last.setAttributeNS(W14, 'w14:paraId', paraId);
+        }
+        let entry = entries.get(paraId);
+        if (!entry) {
+          entry = ext.createElementNS(W15, 'w15:commentEx');
+          entry.setAttributeNS(W15, 'w15:paraId', paraId);
+          ext.documentElement.append(entry);
+        }
+        entry.setAttributeNS(W15, 'w15:done', item.done ? '1' : '0');
+      }
+      out.file(extPath, new XMLSerializer().serializeToString(ext), KEEP);
     }
 
     out.file(path, new XMLSerializer().serializeToString(comments), KEEP);
@@ -445,7 +506,7 @@ export class CommentsPanel {
     for (const c of this.store.items) if (!c.parent || !this.store.items.some((x) => x.id === c.parent)) place(c);
 
     for (const c of order) {
-      const item = el('div', `oe-comment${c.parent ? ' reply' : ''}${c.id === this.active ? ' active' : ''}`);
+      const item = el('div', `oe-comment${c.parent ? ' reply' : ''}${c.done ? ' done' : ''}${c.id === this.active ? ' active' : ''}`);
       item.dataset.id = c.id;
       const meta = el('div', 'oe-comment-meta');
       const who = el('strong');
@@ -473,6 +534,8 @@ export class CommentsPanel {
       if (this.editing) {
         const actions = el('div', 'oe-comment-actions');
         actions.append(
+          // Resolving is for a whole thread, so only its first comment has the button.
+          ...(c.parent ? [] : [textButton(t(c.done ? 'commentReopen' : 'commentResolve'), () => this.setDone(c, !c.done))]),
           textButton(t('commentEdit'), () => void this.edit(c)),
           textButton(t('commentDelete'), () => void this.remove(c)),
         );
@@ -487,6 +550,12 @@ export class CommentsPanel {
       });
       this.list.append(item);
     }
+  }
+
+  private setDone(c: DocxComment, done: boolean): void {
+    this.store.setDone(c.id, done);
+    this.editing!.changed();
+    this.render();
   }
 
   private async edit(c: DocxComment): Promise<void> {
@@ -699,10 +768,18 @@ async function commentParts(zip: JSZip, docPath: string): Promise<Parts> {
   return parts;
 }
 
-/** A document with no comments yet: adds comments.xml's relationship and content type. */
-async function addCommentsPart(out: JSZip, docPath: string): Promise<string> {
+/** A paragraph id Word accepts (8 hex digits, below 0x80000000) that isn't used yet. */
+function newParaId(used: Set<string>): string {
+  for (;;) {
+    const id = Math.floor(Math.random() * 0x7fffffff + 1).toString(16).toUpperCase().padStart(8, '0');
+    if (!used.has(id)) return (used.add(id), id);
+  }
+}
+
+/** Adds a part next to the document (comments.xml, commentsExtended.xml): its relationship and content type. */
+async function addPart(out: JSZip, docPath: string, file: string, type: string, mime: string): Promise<string> {
   const dir = docPath.slice(0, docPath.lastIndexOf('/') + 1);
-  const path = `${dir}comments.xml`;
+  const path = `${dir}${file}`;
   const relsPath = relsPathOf(docPath);
   const rels = parse((await out.file(relsPath)?.async('string')) ?? `<Relationships xmlns="${REL}"/>`);
   const ids = new Set([...rels.getElementsByTagNameNS(REL, 'Relationship')].map((r) => r.getAttribute('Id')));
@@ -710,15 +787,15 @@ async function addCommentsPart(out: JSZip, docPath: string): Promise<string> {
   while (ids.has(`rId${n}`)) n++;
   const rel = rels.createElementNS(REL, 'Relationship');
   rel.setAttribute('Id', `rId${n}`);
-  rel.setAttribute('Type', COMMENTS_TYPE);
-  rel.setAttribute('Target', 'comments.xml');
+  rel.setAttribute('Type', type);
+  rel.setAttribute('Target', file);
   rels.documentElement.append(rel);
   out.file(relsPath, new XMLSerializer().serializeToString(rels), KEEP);
 
   const types = parse((await out.file('[Content_Types].xml')!.async('string')));
   const override = types.createElementNS(CT, 'Override');
   override.setAttribute('PartName', `/${path}`);
-  override.setAttribute('ContentType', COMMENTS_MIME);
+  override.setAttribute('ContentType', mime);
   types.documentElement.append(override);
   out.file('[Content_Types].xml', new XMLSerializer().serializeToString(types), KEEP);
   return path;
