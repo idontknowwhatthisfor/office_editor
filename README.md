@@ -4,14 +4,14 @@ A free, offline Android viewer and editor for PDF, Word (`.docx`), Excel (`.xlsx
 (`.pptx`) files. No account, no ads, no analytics, and no `INTERNET` permission: files never leave
 the device.
 
-Current version: 1.3.1 (version code 10). Application id: `com.officeeditor`.
+Current version: 1.4.0 (version code 11). Application id: `com.officeeditor`.
 
 ## What it does
 
 | Format | View | Edit |
 | --- | --- | --- |
 | PDF | Pages, pinch-zoom, text selection, search, thumbnails | Highlight, underline, pen, text boxes, signature (move, resize), eraser, form filling, rotate/delete pages |
-| Word | Fixed page layout as in Word, search, thumbnails, charts | Text, bold/italic/underline, colours, font size, alignment, headings, lists, pictures |
+| Word | Fixed page layout as in Word, search, thumbnails, charts, floating pictures, comments | Text, bold/italic/underline, colours, font size, alignment, headings, lists, pictures, comments (add, edit, delete, resolve) |
 | Excel | Grid with styles, frozen panes, sheet tabs, charts | Cell values and formulas (recalculated), insert/delete rows and columns, font size |
 | PowerPoint | Slides, thumbnails, Present mode, charts | Text in boxes and placeholders, move and resize shapes |
 
